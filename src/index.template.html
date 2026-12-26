@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chicago traffic camera map</title>
+<meta name="claude:search" content="An interactive map of every speed camera and red-light camera in Chicago, drawn on the city's street grid. People pan and zoom, filter by camera type, search a street to list its cameras, and tap a camera to see which directions it watches and when it went live. A drive mode gives a banner and spoken alert before each camera that watches your direction of travel, with a demo drive. Looks like a clean street-grid atlas with amber and red markers, similar to a speed-camera map or radar-alert app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1216);--ink:light-dark(#13161b,#eef1f5);--mute:light-dark(#596170,#9ba4b3);--band:light-dark(#b3ddf2,#0e2a3d);--bandink:light-dark(#0b2233,#e6f4fc);--lake:light-dark(#b3ddf2,#11314a);--land:light-dark(#eceef1,#14171c);--city:light-dark(#ffffff,#1d2128);--street:light-dark(#d3d8de,#353b46);--edge:light-dark(#9aa6b2,#4a5462);--red:light-dark(#e4002b,#ff4a5c);--amber:light-dark(#e39b00,#ffc233);--line:light-dark(#e3e6ea,#272c34);--card:light-dark(#ffffff,#1a1e25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:var(--bandink)}
+header .wrap{display:flex;flex-wrap:wrap;gap:14px 40px;align-items:flex-end;justify-content:space-between;padding-top:22px;padding-bottom:18px}
+header h1{font-size:clamp(30px,5vw,48px)}
+header p{margin:6px 0 0;font-size:16px;max-width:60ch}
+.figs{display:flex;flex-wrap:wrap;gap:8px 28px;margin:0;padding:0;list-style:none}
+.figs b{display:block;font-size:30px;font-weight:800;line-height:1}
+.figs span{font-size:14px}
+@media(max-width:600px){header .wrap{padding-top:16px;padding-bottom:14px;gap:10px}header p{font-size:15px}.figs{gap:14px;flex-wrap:nowrap}.figs b{font-size:24px}.figs span{font-size:12.5px;line-height:1.25;display:block}}
+</style>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Every traffic camera in Chicago</h1>
+      <p>All the city's speed and red-light cameras, placed on the street grid. Search a street, or tap a camera to see which way it watches.</p>
+    </div>
+    <ul class="figs">
+      <li><b id="fS">209</b><span>speed cameras</span></li>
+      <li><b id="fR">300</b><span>red-light cameras</span></li>
+      <li><b id="fNew">50</b><span>speed cameras added since 2025</span></li>
+    </ul>
+  </div>
+</header>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--city);box-shadow:0 0 0 1px var(--edge)}
+.sq{width:12px;height:12px;border-radius:3px;background:var(--amber);border:2px solid var(--city);box-shadow:0 0 0 1px var(--edge)}
+.search{flex:1 1 240px;display:flex;align-items:center;gap:6px;min-height:44px;border:1px solid var(--line);border-radius:22px;padding:0 6px 0 16px;background:var(--bg)}
+.search input{flex:1;border:0;background:transparent;font-size:16px;min-height:42px;outline:none}
+.search button{border:0;background:transparent;min-width:36px;min-height:36px;border-radius:18px;cursor:pointer;color:var(--mute);font-size:20px}
+.mapbox{position:relative;height:min(72vh,780px);min-height:440px;border-radius:14px;overflow:hidden;background:var(--land);border:1px solid var(--line);touch-action:none}
+#map{position:absolute;inset:0;width:100%;height:100%;cursor:grab;display:block}
+#map.drag{cursor:grabbing}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:22px;font-weight:600;cursor:pointer;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.zoom button.fit{font-size:13px}
+#card{position:absolute;left:10px;bottom:10px;width:min(360px,calc(100% - 20px));background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px;box-shadow:0 6px 20px rgb(0 0 0/.18)}
+#card[hidden]{display:none}
+#card h3{font-size:22px;margin:6px 44px 8px 0}
+#card .kind{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+#card p{margin:2px 0;font-size:15px;color:var(--mute)}
+#card p b{color:var(--ink);font-weight:600}
+#card .x{position:absolute;right:8px;top:8px;width:40px;height:40px;border:0;border-radius:20px;background:transparent;font-size:22px;cursor:pointer;color:var(--mute)}
+#card a{display:inline-block;margin-top:8px;font-weight:600;color:var(--ink)}
+.status{font-size:14px;color:var(--mute);padding:8px 2px 0}
+#list{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:6px}
+#list button{width:100%;text-align:left;display:flex;gap:10px;align-items:center;min-height:48px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
+#list small{display:block;color:var(--mute);font-size:13px}
+#hud{position:absolute;left:10px;right:64px;top:10px;display:grid;gap:6px;pointer-events:none}
+#hud[hidden]{display:none}
+#hud>*{pointer-events:auto}
+.alert{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 20px rgb(0 0 0/.2)}
+.alert .txt{flex:1}
+.alert b{display:block;font-size:14px;font-weight:600}
+.alert .w{display:block;font-size:clamp(19px,3vw,26px);font-weight:800;line-height:1.1}
+.alert strong{font-size:clamp(22px,4vw,34px);font-weight:800;white-space:nowrap;line-height:1}
+.alert .ic{width:18px;height:18px;border-radius:50%;background:var(--mute);flex:none}
+.alert[data-t=r]{background:var(--red);color:#fff;border-color:transparent}
+.alert[data-t=s]{background:var(--amber);color:#1c1300;border-color:transparent}
+.alert[data-t=r] .ic{background:#fff}.alert[data-t=s] .ic{background:#1c1300;border-radius:4px}
+.alert.flash{animation:fl .45s ease-in-out 3}
+@keyframes fl{50%{transform:scale(1.025)}}
+.hudrow{display:flex;gap:6px;flex-wrap:wrap}
+.pillx{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+button.pillx{cursor:pointer}
+.drive{margin-top:28px;padding:26px 0 6px;border-top:1px solid var(--line)}
+.drive h2{font-size:clamp(24px,3.4vw,34px);max-width:28ch;margin-bottom:8px}
+.drive p{margin:0 0 16px;color:var(--mute);max-width:66ch}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.go{min-height:50px;padding:0 22px;border-radius:25px;border:0;background:var(--red);color:#fff;font-weight:800;font-size:16px;cursor:pointer}
+.go.alt{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+.note{margin-top:14px!important;padding:12px 16px;border-radius:12px;background:var(--land);color:var(--ink)!important}
+</style>
+<main class="wrap">
+  <div class="bar">
+    <div class="chips" role="group" aria-label="Camera type">
+      <button class="chip" id="cAll" aria-pressed="true">All 509</button>
+      <button class="chip" id="cS" aria-pressed="false"><i class="sq"></i>Speed</button>
+      <button class="chip" id="cR" aria-pressed="false"><i class="dot"></i>Red light</button>
+    </div>
+    <label class="search"><span class="sr" hidden>Search a street</span>
+      <input id="q" type="search" placeholder="Search a street, like Western or 79th" autocomplete="off" aria-label="Search a street">
+      <button id="qx" aria-label="Clear search" hidden>×</button>
+    </label>
+  </div>
+  <div class="mapbox">
+    <canvas id="map" aria-label="Map of Chicago traffic cameras"></canvas>
+    <div class="zoom">
+      <button id="zin" aria-label="Zoom in">+</button>
+      <button id="zout" aria-label="Zoom out">−</button>
+      <button id="zfit" class="fit" aria-label="Show whole city">City</button>
+    </div>
+    <div id="card" hidden role="dialog" aria-label="Camera details"></div>
+    <div id="hud" hidden>
+      <div id="alert" class="alert" data-t="" role="status" aria-live="assertive">
+        <i class="ic" aria-hidden="true"></i>
+        <div class="txt"><b id="aT">Starting…</b><span class="w" id="aW"></span></div>
+        <strong id="aD"></strong>
+      </div>
+      <div class="hudrow">
+        <span id="hMode" class="pillx"></span>
+        <button id="stop" class="pillx">Stop</button>
+        <button id="snd" class="pillx" aria-pressed="true">Sound on</button>
+        <button id="rec" class="pillx" hidden>Recenter</button>
+      </div>
+    </div>
+  </div>
+  <div class="status" id="status"></div>
+  <ul id="list"></ul>
+
+  <section class="drive" id="drive">
+    <h2>Drive mode warns you before each camera</h2>
+    <p>When a camera is about 1,000 feet ahead and it watches your direction of travel, you get a banner and a spoken alert. Cameras that only watch the other direction, or cross traffic, stay quiet.</p>
+    <div class="btns">
+      <button id="demo" class="go">Watch a demo drive up Western Ave</button>
+      <button id="live" class="go alt">Use my location</button>
+    </div>
+    <p id="liveMsg" class="note" hidden></p>
+  </section>
+</main>
+
+<style>
+.sec{padding:44px 0 8px}
+.sec h2{font-size:clamp(24px,3.4vw,34px);max-width:28ch;margin-bottom:8px}
+.sec>.wrap>p{margin:0 0 18px;color:var(--mute);max-width:66ch}
+.yrs{display:grid;gap:4px;max-width:900px}
+.yr{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.yr .bars{display:flex;gap:2px;align-items:center;height:20px}
+.yr i{display:block;height:100%;border-radius:3px}
+.yr .r{background:var(--red)}.yr .s{background:var(--amber)}
+.yr em{font-style:normal;color:var(--mute);margin-left:6px;white-space:nowrap}
+.key{display:flex;gap:18px;font-size:14px;margin:0 0 12px;color:var(--mute)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.new{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:6px 24px}
+.new button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);min-height:24px}
+.new button:focus-visible{outline:3px solid var(--red)}
+.new time{color:var(--mute);white-space:nowrap}
+footer{margin-top:48px;border-top:1px solid var(--line);padding:22px 0 40px;font-size:14px;color:var(--mute)}
+footer a{color:var(--ink)}
+</style>
+<section class="sec">
+  <div class="wrap">
+    <h2>Red-light cameras went up in 2004–10; speed cameras came in two waves</h2>
+    <p>Cameras by the year they went live. The speed-camera program started in 2013–14, then grew again in 2025.</p>
+    <div class="key"><span><i class="dot"></i>Red light</span><span><i class="sq"></i>Speed</span></div>
+    <div class="yrs" id="yrs"></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <h2>Newest speed cameras</h2>
+    <p>Tap one to find it on the map.</p>
+    <ul class="new" id="new"></ul>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Source: City of Chicago Data Portal, <a href="https://data.cityofchicago.org/Transportation/Map-Speed-Camera-Locations/7ajp-yjhe">Speed Camera Locations</a> and <a href="https://data.cityofchicago.org/Transportation/Map-Red-Light-Camera-Locations/7mgr-iety">Red Light Camera Locations</a>, camera list last updated __UPDATED__. Locations only, as the city publishes them; enforcement hours aren't in the data. Street lines are drawn from the camera addresses and Chicago's address grid, so they're approximate.
+  </div>
+</footer>
+
+<script>
+{
+const D=__CAMS__, RINGS=__BOUNDARY__, ST=__STREETS__;
+const LAT0=41.84, LON0=-87.73, KX=111.32*Math.cos(LAT0*Math.PI/180), KY=110.95;
+const px=lon=>(lon-LON0)*KX, py=lat=>(LAT0-lat)*KY, unx=x=>x/KX+LON0, uny=y=>LAT0-y/KY;
+const DIRS={NB:['northbound',0],SB:['southbound',180],EB:['eastbound',90],WB:['westbound',270],NEB:['northeast-bound',45],NWB:['northwest-bound',315],SEB:['southeast-bound',135],SWB:['southwest-bound',225]};
+const cams=[...D.s.map(r=>['s',...r]),...D.r.map(r=>['r',...r])].map(([t,a,ap,lat,lon,d],i)=>({i,t,a:a.replace(/\s+/g,' ').replace(/\.$/,''),ap:ap.split('/').filter(k=>DIRS[k]),lat,lon,d,x:px(lon),y:py(lat)}));
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtD=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})};
+const words=ap=>{const w=ap.map(k=>DIRS[k][0]);return w.length>1?w.slice(0,-1).join(', ')+' and '+w.at(-1):(w[0]||'not listed')};
+const streetOf=a=>a.replace(/^\d+\s+([NSEW]\.?\s+)?/,'');
+
+/* geometry */
+const rings=RINGS.map(r=>r.map(([lon,lat])=>[px(lon),py(lat)]));
+const main=RINGS[1];
+const ia=main.findIndex(p=>p[0]===-87.6651&&p[1]===42.0229), ib=main.findIndex(p=>p[0]===-87.5245&&p[1]===41.7085);
+const lake=[...[[-87.72,42.2],[-87.70,42.13],[-87.676,42.08],[-87.668,42.05]],...main.slice(ia,ib+1),[-87.49,41.69],[-87.45,41.67],[-87.40,41.645],[-87.30,41.62],[-86.9,41.62],[-86.9,42.2]].map(([lon,lat])=>[px(lon),py(lat)]);
+const lines=[...ST.ew.map(([l,a,b,n])=>({l,ew:1,major:Math.abs(n)%800===0||[-3100,-2200,-1200].includes(n),p:[[-87.97,a+b*-87.97],[-87.50,a+b*-87.50]].map(([lo,la])=>[px(lo),py(la)])})),
+  ...ST.ns.map(([l,a,b,x])=>({l,ew:0,major:x%800===0,p:[[a+b*41.63,41.63],[a+b*42.04,42.04]].map(([lo,la])=>[px(lo),py(la)])}))];
+const CB={x0:px(-87.9401),x1:px(-87.5241),y0:py(42.023),y1:py(41.6445)};
+
+/* state */
+const S={f:'all',q:'',sel:null};
+const DR={on:false,mode:'',pos:null,ref:null,hdg:null,mph:0,follow:true,sound:true,alerted:new Set(),cur:null,watch:null,raf:0,lock:null,actx:null,fix:false,count:0};
+const blocked=window.self!==window.top
+  ?'Location isn\'t available in this preview: Claude artifact pages can\'t read your location. Live alerts work once this page is hosted on its own site, like GitHub Pages. The demo drive shows how they\'ll behave.'
+  :'Your browser didn\'t share your location with this site. On iPhone, turn on Settings › Privacy & Security › Location Services › Safari Websites (While Using the App), then reload and tap Use my location again.';
+let V={cx:0,cy:0,z:20}, W=0,H=0,dpr=1, col={}, hits=[], raf=0;
+const cv=$('map'), cx=cv.getContext('2d');
+
+const probe=document.createElement('i');probe.style.display='none';document.body.append(probe);
+function readCols(){['land','lake','city','street','edge','red','amber','ink','mute','card','bg'].forEach(k=>{probe.style.color=`var(--${k})`;col[k]=getComputedStyle(probe).color})}
+function size(){const r=cv.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2.5);W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+function fitBox(x0,y0,x1,y1,pad=40,max=260){const z=Math.min((W-pad*2)/Math.max(x1-x0,.05),(H-pad*2)/Math.max(y1-y0,.05),max);return{cx:(x0+x1)/2,cy:(y0+y1)/2,z:Math.max(z,4)}}
+const fitCity=()=>fitBox(CB.x0,CB.y0,CB.x1,CB.y1,16);
+const sx=x=>(x-V.cx)*V.z+W/2, sy=y=>(y-V.cy)*V.z+H/2;
+const visible=c=>S.f==='all'||S.f===c.t;
+const matches=c=>!S.q||streetOf(c.a).toLowerCase().includes(S.q.toLowerCase());
+
+function path(pts){cx.moveTo(sx(pts[0][0]),sy(pts[0][1]));for(let k=1;k<pts.length;k++)cx.lineTo(sx(pts[k][0]),sy(pts[k][1]));cx.closePath()}
+function draw(){
+  raf=0;cx.setTransform(dpr,0,0,dpr,0,0);
+  cx.fillStyle=col.land;cx.fillRect(0,0,W,H);
+  cx.beginPath();path(lake);cx.fillStyle=col.lake;cx.fill();
+  cx.beginPath();rings.forEach(path);cx.fillStyle=col.city;cx.fill('evenodd');
+  cx.save();cx.beginPath();rings.forEach(path);cx.clip('evenodd');
+  cx.lineCap='round';
+  for(const L of lines){cx.beginPath();cx.moveTo(sx(L.p[0][0]),sy(L.p[0][1]));cx.lineTo(sx(L.p[1][0]),sy(L.p[1][1]));cx.strokeStyle=col.street;cx.lineWidth=Math.max(1,Math.min(V.z*.06,5))*(L.major?1:.7);cx.stroke()}
+  cx.restore();
+  cx.beginPath();rings.forEach(path);cx.strokeStyle=col.edge;cx.lineWidth=1;cx.stroke();
+  labels();
+  const r=Math.max(3,Math.min(V.z*.085,8));hits=[];
+  const list=cams.filter(visible), on=list.filter(matches), off=S.q?list.filter(c=>!matches(c)):[];
+  cx.globalAlpha=.18;off.forEach(c=>mark(c,r*.8,false));cx.globalAlpha=1;
+  on.forEach(c=>{mark(c,r,true);hits.push(c)});
+  if(S.sel!=null&&!DR.on){const c=cams[S.sel];const X=sx(c.x),Y=sy(c.y);cx.beginPath();cx.arc(X,Y,r+9,0,7);cx.strokeStyle=col.ink;cx.lineWidth=3;cx.stroke()}
+  if(DR.on&&DR.pos){
+    if(DR.cur){const c=DR.cur.c,X=sx(c.x),Y=sy(c.y),k=(performance.now()/600)%1;cx.beginPath();cx.arc(X,Y,r+6+k*16,0,7);cx.strokeStyle=c.t==='r'?col.red:col.amber;cx.globalAlpha=1-k;cx.lineWidth=4;cx.stroke();cx.globalAlpha=1}
+    const X=sx(DR.pos.x),Y=sy(DR.pos.y);cx.save();cx.translate(X,Y);
+    cx.beginPath();cx.arc(0,0,20,0,7);cx.fillStyle=col.ink;cx.globalAlpha=.12;cx.fill();cx.globalAlpha=1;
+    if(DR.hdg!=null){cx.rotate(DR.hdg*Math.PI/180);cx.beginPath();cx.moveTo(0,-13);cx.lineTo(9,10);cx.lineTo(0,5);cx.lineTo(-9,10);cx.closePath()}else{cx.beginPath();cx.arc(0,0,8,0,7)}
+    cx.fillStyle=col.ink;cx.fill();cx.lineWidth=2.5;cx.strokeStyle=col.city;cx.stroke();cx.restore()}
+}
+function mark(c,r,arrows){
+  const X=sx(c.x),Y=sy(c.y);if(X<-20||Y<-20||X>W+20||Y>H+20)return;
+  if(arrows&&V.z>70){cx.strokeStyle=c.t==='r'?col.red:col.amber;cx.lineWidth=2.5;for(const k of c.ap){const a=DIRS[k][1]*Math.PI/180,dx=Math.sin(a),dy=-Math.cos(a),L=r+12;
+    const ex=X+dx*L,ey=Y+dy*L;cx.beginPath();cx.moveTo(X+dx*(r+2),Y+dy*(r+2));cx.lineTo(ex,ey);cx.moveTo(ex-dx*5-dy*4,ey-dy*5+dx*4);cx.lineTo(ex,ey);cx.lineTo(ex-dx*5+dy*4,ey-dy*5-dx*4);cx.stroke()}}
+  cx.beginPath();
+  if(c.t==='s'){const s=r*1.7;cx.roundRect?cx.roundRect(X-s/2,Y-s/2,s,s,r*.4):cx.rect(X-s/2,Y-s/2,s,s);cx.fillStyle=col.amber}else{cx.arc(X,Y,r,0,7);cx.fillStyle=col.red}
+  cx.fill();cx.lineWidth=Math.max(1.2,r*.32);cx.strokeStyle=col.city;cx.stroke();
+}
+function labels(){
+  cx.font='600 11.5px Overpass, system-ui, sans-serif';cx.textBaseline='middle';
+  const pill=(t,x,y,al)=>{const w=cx.measureText(t).width+10;let x0=al==='l'?x:x-w/2;cx.fillStyle=col.city;cx.globalAlpha=.88;cx.beginPath();cx.roundRect?cx.roundRect(x0,y-9,w,18,9):cx.rect(x0,y-9,w,18);cx.fill();cx.globalAlpha=1;cx.fillStyle=col.mute;cx.fillText(t,x0+5,y+.5);return w};
+  const L0=unx(V.cx-W/2/V.z+ 8/V.z);
+  let lastY=-99;
+  ST.ew.map(([l,a,b])=>[l,sy(py(a+b*L0))]).filter(([,y])=>y>28&&y<H-12).sort((p,q)=>p[1]-q[1]).forEach(([l,y])=>{if(y-lastY>20){pill(l,6,y,'l');lastY=y}});
+  const T0=uny(V.cy-H/2/V.z+12/V.z);let lastX=-999;
+  ST.ns.map(([l,a,b])=>[l,sx(px(a+b*T0))]).filter(([,x])=>x>40&&x<W-60).sort((p,q)=>p[1]-q[1]).forEach(([l,x])=>{const w=cx.measureText(l).width+10;if(x-w/2-lastX>6){pill(l,x,14,'c');lastX=x+w/2}});
+}
+const req=()=>{if(!raf)raf=requestAnimationFrame(draw)};
+
+/* view animation */
+let anim=0;
+function go(to,ms=420){cancelAnimationFrame(anim);if(matchMedia('(prefers-reduced-motion: reduce)').matches||ms===0){V=to;req();return}
+  const from={...V},t0=performance.now(),lz0=Math.log(from.z),lz1=Math.log(to.z);
+  const step=t=>{let k=Math.min(1,(t-t0)/ms);k=k<.5?2*k*k:1-(-2*k+2)**2/2;V={cx:from.cx+(to.cx-from.cx)*k,cy:from.cy+(to.cy-from.cy)*k,z:Math.exp(lz0+(lz1-lz0)*k)};draw();if(k<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
+function zoomAt(f,X,Y){const wx=(X-W/2)/V.z+V.cx,wy=(Y-H/2)/V.z+V.cy;const z=Math.max(4,Math.min(V.z*f,600));V={z,cx:wx-(X-W/2)/z,cy:wy-(Y-H/2)/z};req()}
+
+/* pointer: pan, pinch, tap */
+const P=new Map();let moved=0,pinch0=0;
+cv.addEventListener('pointerdown',e=>{if(DR.on&&DR.follow){DR.follow=false;$('rec').hidden=false}cv.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.offsetX,e.offsetY]);moved=0;cancelAnimationFrame(anim);if(P.size===2){const[a,b]=[...P.values()];pinch0=Math.hypot(a[0]-b[0],a[1]-b[1])}cv.classList.add('drag')});
+cv.addEventListener('pointermove',e=>{if(!P.has(e.pointerId))return;const[ox,oy]=P.get(e.pointerId);const nx=e.offsetX,ny=e.offsetY;
+  if(P.size===1){V.cx-=(nx-ox)/V.z;V.cy-=(ny-oy)/V.z;moved+=Math.abs(nx-ox)+Math.abs(ny-oy);P.set(e.pointerId,[nx,ny]);req()}
+  else if(P.size===2){P.set(e.pointerId,[nx,ny]);const[a,b]=[...P.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch0>0){zoomAt(d/pinch0,(a[0]+b[0])/2,(a[1]+b[1])/2)}pinch0=d;moved+=99}});
+const up=e=>{if(!P.has(e.pointerId))return;P.delete(e.pointerId);if(P.size<2)pinch0=0;if(!P.size)cv.classList.remove('drag');
+  if(e.type==='pointerup'&&moved<8&&!P.size)tap(e.offsetX,e.offsetY)};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0022)),e.offsetX,e.offsetY)},{passive:false});
+cv.addEventListener('dblclick',e=>{zoomAt(2,e.offsetX,e.offsetY)});
+function tap(X,Y){if(DR.on)return;let best=null,bd=22;for(const c of hits){const d=Math.hypot(sx(c.x)-X,sy(c.y)-Y);if(d<bd){bd=d;best=c}}select(best?best.i:null,false)}
+$('zin').onclick=()=>zoomAt(1.8,W/2,H/2);$('zout').onclick=()=>zoomAt(1/1.8,W/2,H/2);$('zfit').onclick=()=>go(fitCity());
+
+/* details card */
+function select(i,fly){S.sel=i;save();const card=$('card');
+  if(i==null){card.hidden=true;req();return}
+  const c=cams[i];
+  card.innerHTML=`<button class="x" aria-label="Close">×</button><span class="kind">${c.t==='s'?'<i class="sq"></i>Speed camera':'<i class="dot"></i>Red-light camera'}</span><h3>${esc(c.a)}</h3>${c.w!==c.a?`<p><b>${esc(c.w)}</b></p>`:''}<p>Watches <b>${esc(words(c.ap))}</b> traffic</p><p>Live since <b>${esc(fmtD(c.d))}</b></p><a href="https://maps.apple.com/?ll=${c.lat},${c.lon}&q=${encodeURIComponent((c.t==='s'?'Speed camera, ':'Red-light camera, ')+c.a+', Chicago')}">Open in Apple Maps ↗</a>`;
+  card.hidden=false;card.querySelector('.x').onclick=()=>select(null);
+  if(fly)go({cx:c.x,cy:c.y,z:Math.max(V.z,140)});else req()}
+
+/* filters + search */
+const chips={all:$('cAll'),s:$('cS'),r:$('cR')};
+Object.entries(chips).forEach(([k,b])=>b.onclick=()=>{S.f=k;syncUI();save();req()});
+const q=$('q');
+q.addEventListener('input',()=>{S.q=q.value.trim();syncUI();save();if(S.q.length>1)fitMatches();req()});
+$('qx').onclick=()=>{q.value='';S.q='';syncUI();save();go(fitCity());q.focus()};
+function fitMatches(){const m=cams.filter(c=>visible(c)&&matches(c));if(!m.length)return;const xs=m.map(c=>c.x),ys=m.map(c=>c.y);go(fitBox(Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys),60,180))}
+function syncUI(){
+  Object.entries(chips).forEach(([k,b])=>b.setAttribute('aria-pressed',S.f===k));
+  $('qx').hidden=!S.q;
+  const m=S.q?cams.filter(c=>visible(c)&&matches(c)):[];
+  $('status').textContent=S.q?(m.length?`${m.length} camera${m.length>1?'s':''} on streets matching “${S.q}”`:`No cameras on streets matching “${S.q}”`):'Drag to move, pinch or scroll to zoom, tap a camera for details.';
+  m.sort((a,b)=>b.lat-a.lat);
+  $('list').innerHTML=S.q?m.slice(0,80).map(c=>`<li><button data-i="${c.i}">${c.t==='s'?'<i class="sq"></i>':'<i class="dot"></i>'}<span>${esc(c.a)}<small>${c.t==='s'?'Speed':'Red light'} · ${esc(c.ap.join(' / ')||'—')}</small></span></button></li>`).join(''):'';
+}
+$('list').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b){select(+b.dataset.i,true);$('map').scrollIntoView({block:'center',behavior:'smooth'})}});
+
+/* where: "Western at 47th" from the street lines */
+const shortSt=s=>s.replace(/\b(Ave|Avenue|St|Street|Rd|Road|Blvd|Dr|Pkwy|Hwy|Pk)\b\.?/gi,'').replace(/\s+/g,' ').trim();
+function where(c){const m=c.a.match(/^\d+\s+([NSEW])\.?\s+(.*)$/);if(!m)return c.a;const st=shortSt(m[2]);let best=null,bd=1e9;
+  if('NS'.includes(m[1])){for(const[l,a,b]of ST.ew){const d=Math.abs(c.lat-(a+b*c.lon))*110950;if(d<bd){bd=d;best=l}}}
+  else{for(const[l,a,b]of ST.ns){const d=Math.abs(c.lon-(a+b*c.lat))*KX*1000;if(d<bd){bd=d;best=l}}}
+  if(!best||shortSt(best).toLowerCase()===st.toLowerCase())return c.a;
+  return bd<150?`${st} at ${best}`:bd<450?`${st} near ${best}`:c.a}
+cams.forEach(c=>c.w=where(c));
+
+/* drive mode */
+const R_ALERT=0.32, R_NEXT=8;
+const brg=(x1,y1,x2,y2)=>(Math.atan2(x2-x1,-(y2-y1))*180/Math.PI+360)%360;
+const ad=(a,b)=>Math.abs((((a-b)%360)+540)%360-180);
+const watches=(c,h)=>!c.ap.length||c.ap.some(k=>ad(DIRS[k][1],h)<=45);
+const kind=t=>t==='r'?'Red-light camera':'Speed camera';
+const ft=d=>Math.max(50,Math.round(d*3280.84/50)*50).toLocaleString()+' ft';
+const mi=d=>(d*.621371).toFixed(1)+' mi';
+function scan(){
+  if(!DR.pos||DR.hdg==null)return{};
+  const{x,y}=DR.pos,h=DR.hdg;let near=null,next=null;
+  for(const c of cams){
+    const d=Math.hypot(c.x-x,c.y-y);if(d>R_NEXT){DR.alerted.delete(c.i);continue}
+    const b=ad(brg(x,y,c.x,c.y),h),along=d*Math.cos(b*Math.PI/180),off=d*Math.sin(b*Math.PI/180);
+    if(DR.alerted.has(c.i)&&(d>.5||b>100))DR.alerted.delete(c.i);
+    if(!watches(c,h)||along<0)continue;
+    if(d<=R_ALERT&&b<=35&&off<.15){if(!near||d<near.d)near={c,d}}
+    else if(along>R_ALERT&&off<.1){if(!next||along<next.d)next={c,d:along}}
+  }
+  return{near,next};
+}
+function beep(){try{const a=DR.actx;if(!a)return;const t=a.currentTime;[0,.22].forEach(o=>{const g=a.createGain(),s=a.createOscillator();s.frequency.value=988;g.gain.setValueAtTime(.0001,t+o);g.gain.exponentialRampToValueAtTime(.25,t+o+.02);g.gain.exponentialRampToValueAtTime(.0001,t+o+.16);s.connect(g).connect(a.destination);s.start(t+o);s.stop(t+o+.18)})}catch(e){}}
+function say(t){try{if(!('speechSynthesis'in window))return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function tick(){
+  const{near,next}=scan();const el=$('alert');DR.cur=near||null;
+  if(DR.hdg==null){el.dataset.t='';$('aT').textContent=DR.fix?'Waiting for you to start moving':'Finding your location…';$('aW').textContent='Alerts start once your direction is known';$('aD').textContent=''}
+  else if(near){
+    if(!DR.alerted.has(near.c.i)){DR.alerted.add(near.c.i);DR.count=(DR.count||0)+1;el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');if(DR.sound){beep();setTimeout(()=>say(`${near.c.t==='r'?'Red light':'Speed'} camera ahead, ${near.c.w}`),420)}}
+    el.dataset.t=near.c.t;$('aT').textContent=kind(near.c.t)+' ahead';$('aW').textContent=near.c.w;$('aD').textContent=ft(near.d);
+  }else{el.dataset.t='';$('aT').textContent='No camera ahead';$('aW').textContent=next?`Next: ${kind(next.c.t).toLowerCase()} at ${next.c.w}`:'Nothing watching your direction nearby';$('aD').textContent=next?mi(next.d):''}
+  $('hMode').textContent=DR.mode==='demo'?`Demo · 15× speed · ${DR.mph} mph`:`Live · ${Math.round(DR.mph)} mph`;
+  if(DR.follow&&DR.pos){V.cx=DR.pos.x;V.cy=DR.pos.y}
+  draw();
+}
+function driveStart(mode){
+  driveStop();DR.on=true;DR.mode=mode;DR.alerted.clear();DR.follow=true;DR.pos=null;DR.ref=null;DR.hdg=null;DR.fix=false;DR.cur=null;
+  $('rec').hidden=true;$('liveMsg').hidden=true;select(null);$('hud').hidden=false;
+  try{DR.actx=DR.actx||new (window.AudioContext||window.webkitAudioContext)();DR.actx.resume()}catch(e){}
+  try{if('speechSynthesis'in window){const u=new SpeechSynthesisUtterance(mode==='demo'?'Demo drive starting':'Drive mode on');u.volume=DR.sound?1:0;speechSynthesis.speak(u)}}catch(e){}
+  $('map').scrollIntoView({block:'center',behavior:'smooth'});
+  if(mode==='demo')demo();else live();
+}
+function driveStop(msg){
+  if(!DR.on&&!msg)return;DR.on=false;cancelAnimationFrame(DR.raf);
+  if(DR.watch!=null){navigator.geolocation.clearWatch(DR.watch);DR.watch=null}
+  try{DR.lock&&DR.lock.release();DR.lock=null;speechSynthesis.cancel()}catch(e){}
+  $('hud').hidden=true;DR.cur=null;
+  if(msg){$('liveMsg').textContent=msg;$('liveMsg').hidden=false}
+  req();
+}
+function demo(){
+  const L=ST.ns.find(s=>s[0]==='Western'),la0=41.788,la1=41.969;
+  const p0={x:px(L[1]+L[2]*la0),y:py(la0)},p1={x:px(L[1]+L[2]*la1),y:py(la1)},len=Math.hypot(p1.x-p0.x,p1.y-p0.y);
+  DR.hdg=brg(p0.x,p0.y,p1.x,p1.y);DR.mph=30;DR.pos={...p0};
+  go({cx:p0.x,cy:p0.y,z:Math.max(V.z,95)},0);
+  let s=0,last=performance.now();
+  const step=t=>{if(!DR.on||DR.mode!=='demo')return;s+=Math.min(.1,(t-last)/1000)*.2;last=t;
+    if(s>=len){driveStop(`Demo finished: ${DR.count||0} alerts over 19 km of Western Ave, from 55th St to Lawrence. Cameras watching southbound traffic, or cross traffic on side streets, didn't trigger.`);return}
+    const k=s/len;DR.pos={x:p0.x+(p1.x-p0.x)*k,y:p0.y+(p1.y-p0.y)*k};tick();DR.raf=requestAnimationFrame(step)};
+  DR.raf=requestAnimationFrame(step);
+}
+function live(){
+  if(!('geolocation'in navigator)){driveStop(blocked);return}
+  try{navigator.wakeLock?.request('screen').then(l=>DR.lock=l).catch(()=>{})}catch(e){}
+  tick();
+  try{DR.watch=navigator.geolocation.watchPosition(p=>{
+    const x=px(p.coords.longitude),y=py(p.coords.latitude),h=p.coords.heading,sp=p.coords.speed||0;DR.fix=true;DR.mph=sp*2.237;
+    if(!DR.ref)DR.ref={x,y};
+    if(h!=null&&!isNaN(h)&&sp>1.5)DR.hdg=h;
+    else if(Math.hypot(x-DR.ref.x,y-DR.ref.y)>.015){DR.hdg=brg(DR.ref.x,DR.ref.y,x,y);DR.ref={x,y}}
+    if(Math.hypot(x-DR.ref.x,y-DR.ref.y)>.015)DR.ref={x,y};
+    DR.pos={x,y};if(V.z<90)V.z=110;tick()},
+    e=>{if(!DR.fix)driveStop(e&&e.code===1?blocked:'Couldn\'t get a location fix. Try again outdoors, or watch the demo.')},
+    {enableHighAccuracy:true,maximumAge:1000,timeout:20000})}catch(e){driveStop(blocked)}
+}
+$('demo').onclick=()=>{DR.count=0;driveStart('demo')};
+$('live').onclick=()=>driveStart('live');
+$('stop').onclick=()=>driveStop();
+$('rec').onclick=()=>{DR.follow=true;$('rec').hidden=true;if(DR.pos){V.cx=DR.pos.x;V.cy=DR.pos.y;req()}};
+$('snd').onclick=()=>{DR.sound=!DR.sound;$('snd').setAttribute('aria-pressed',DR.sound);$('snd').textContent=DR.sound?'Sound on':'Sound off';if(!DR.sound)try{speechSynthesis.cancel()}catch(e){}};
+
+/* year bars */
+const years={};cams.forEach(c=>{const y=c.d.slice(0,4);(years[y]||(years[y]={s:0,r:0}))[c.t]++});
+const mx=Math.max(...Object.values(years).map(v=>v.s+v.r));
+$('yrs').innerHTML=Object.keys(years).sort().map(y=>{const v=years[y];return `<div class="yr"><span>${y}</span><div class="bars">${v.r?`<i class="r" style="width:${v.r/mx*100}%"></i>`:''}${v.s?`<i class="s" style="width:${v.s/mx*100}%"></i>`:''}<em>${[v.r&&v.r+' red light',v.s&&v.s+' speed'].filter(Boolean).join(' · ')}</em></div></div>`}).join('');
+$('fNew').textContent=cams.filter(c=>c.t==='s'&&c.d>='2025-01-01').length;
+$('fS').textContent=D.s.length;$('fR').textContent=D.r.length;$('cAll').textContent='All '+cams.length;
+const nw=cams.filter(c=>c.t==='s').sort((a,b)=>b.d.localeCompare(a.d)).slice(0,12);
+$('new').innerHTML=nw.map(c=>`<li><button data-i="${c.i}"><span>${esc(c.a)}</span><time>${esc(fmtD(c.d))}</time></button></li>`).join('');
+$('new').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b){select(+b.dataset.i,true);$('map').scrollIntoView({block:'center',behavior:'smooth'})}});
+
+/* theme + resize */
+new MutationObserver(()=>{readCols();req()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class','style']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readCols();req()});
+const ro=new ResizeObserver(()=>{const first=!W;size();if(first)V=fitCity();req()});ro.observe(cv);
+document.fonts&&document.fonts.ready.then(req);
+
+/* keep state across page updates */
+function save(){window.claude?.hot?.snapshot?.(()=>({...S}))}
+function start(d){Object.assign(S,d&&typeof d==='object'?{f:['all','s','r'].includes(d.f)?d.f:'all',q:typeof d.q==='string'?d.q:'',sel:Number.isInteger(d.sel)&&cams[d.sel]?d.sel:null}:{});
+  q.value=S.q;readCols();syncUI();if(S.sel!=null)select(S.sel,false);save();req()}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
